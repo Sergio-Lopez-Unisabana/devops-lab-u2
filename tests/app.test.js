@@ -25,6 +25,22 @@ describe('GET /health', () => {
   });
 });
 
+describe('GET /metrics', () => {
+  it('debe responder 200 con métricas de Prometheus y el contador http_requests_total', async () => {
+    await request(app).get('/health');
+
+    const response = await request(app).get('/metrics');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toMatch(/text\/plain/);
+    expect(response.text).toContain('# TYPE');
+    expect(response.text).toContain('process_cpu_');
+    expect(response.text).toContain('nodejs_eventloop_lag');
+    expect(response.text).toContain('http_requests_total');
+    expect(response.text).toContain('route="/health"');
+  });
+});
+
 describe('Rutas desconocidas', () => {
   it('debe responder 404 en JSON', async () => {
     const response = await request(app).get('/no-existe');
