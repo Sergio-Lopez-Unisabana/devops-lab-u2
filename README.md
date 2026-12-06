@@ -14,10 +14,12 @@ El objetivo es disponer de una aplicación mínima, fácil de probar y conteneri
 4. [Endpoints](#endpoints)
 5. [Pruebas automatizadas](#pruebas-automatizadas)
 6. [Docker](#docker)
-7. [Pipeline de CI — GitHub Actions](#pipeline-de-ci--github-actions)
-8. [Pipeline de CD — Jenkins](#pipeline-de-cd--jenkins)
-9. [Variables de entorno y credenciales](#variables-de-entorno-y-credenciales)
-10. [Solución de problemas](#solución-de-problemas)
+7. [Despliegue en Kubernetes](#despliegue-en-kubernetes)
+8. [Pipeline de CI — GitHub Actions](#pipeline-de-ci--github-actions)
+9. [Pipeline de CD — Jenkins](#pipeline-de-cd--jenkins)
+10. [Variables de entorno y credenciales](#variables-de-entorno-y-credenciales)
+11. [Solución de problemas](#solución-de-problemas)
+12. [Documentación y Evidencias](#documentación-y-evidencias)
 
 ---
 
@@ -41,12 +43,18 @@ ci-cd-lab/
 ├── .dockerignore              # Exclusiones del contexto de build de Docker
 ├── .gitignore                 # Exclusiones de Git para entornos Node.js
 ├── Dockerfile                 # Imagen node:18-alpine, usuario "node", puerto 3000
+├── DOCUMENTACION.md           # Documentación técnica de Unidades 2 y 3
 ├── Jenkinsfile                # Pipeline declarativo de CD (Docker Hub)
 ├── package.json               # Scripts y dependencias exactas
 ├── package-lock.json          # Árbol de dependencias reproducible (npm ci)
 ├── README.md                  # Esta documentación
 ├── app.js                     # Aplicación Express (exporta la app para tests)
 ├── server.js                  # Arranque del servidor y apagado ordenado
+├── docs/
+│   └── images/                # Evidencias gráficas de CI/CD, pruebas y Docker
+├── k8s/
+│   ├── deployment.yaml        # Deployment de ci-cd-lab (2 réplicas, puerto 3000)
+│   └── service.yaml           # Service ClusterIP (puerto 80 -> targetPort 3000)
 ├── tests/
 │   └── app.test.js            # Pruebas de Jest + Supertest
 └── .github/
@@ -117,6 +125,26 @@ curl -i http://localhost:3000/health
 { "status": "UP" }
 ```
 
+### `GET /metrics`
+
+Expone las métricas de Node.js por defecto (CPU, memoria y latencia del event loop) mediante `prom-client` junto con el contador personalizado `http_requests_total` (etiquetado con `method`, `route` y `status_code`) en formato de texto plano compatible con Prometheus:
+
+```bash
+curl -i http://localhost:3000/metrics
+```
+
+```text
+HTTP/1.1 200 OK
+Content-Type: text/plain; version=0.0.4; charset=utf-8
+
+# HELP process_cpu_user_seconds_total Total user CPU time spent in seconds.
+# TYPE process_cpu_user_seconds_total counter
+...
+# HELP http_requests_total Total de peticiones HTTP recibidas
+# TYPE http_requests_total counter
+http_requests_total{method="GET",route="/health",status_code="200"} 1
+```
+
 ### Rutas desconocidas
 
 Cualquier otra ruta responde `404` con un JSON descriptivo:
@@ -152,13 +180,15 @@ Resultado esperado:
 ```text
 PASS tests/app.test.js
   GET /
-    √ debe responder 200 con status "success" y un mensaje de bienvenida
+    ✓ debe responder 200 con status "success" y un mensaje de bienvenida
   GET /health
-    √ debe responder 200 con { status: "UP" }
+    ✓ debe responder 200 con { status: "UP" }
+  GET /metrics
+    ✓ debe responder 200 con métricas de Prometheus y el contador http_requests_total
   Rutas desconocidas
-    √ debe responder 404 en JSON
+    ✓ debe responder 404 en JSON
 
-Tests:       3 passed, 3 total
+Tests:       4 passed, 4 total
 ```
 
 Cobertura opcional:
@@ -204,6 +234,22 @@ curl http://localhost:3000/health
 
 ```bash
 docker inspect --format='{{json .State.Health}}' ci-cd-lab
+```
+
+---
+
+## Despliegue en Kubernetes
+
+Los manifiestos en la carpeta `k8s/` permiten desplegar la aplicación `ci-cd-lab` en un clúster de Kubernetes:
+
+- `k8s/deployment.yaml`: define un `Deployment` con `2` réplicas, contenedor en el puerto `3000`, `requests` (`100m` CPU / `128Mi` memoria) y `limits` (`250m` CPU / `256Mi` memoria), sondas `livenessProbe` y `readinessProbe` apuntando a `/health`, contexto de seguridad sin privilegios (`runAsUser: 1000`) y anotaciones de scrape para Prometheus (`/metrics` en el puerto `3000`).
+- `k8s/service.yaml`: define un `Service` de tipo `ClusterIP` que expone el puerto `80` hacia el `targetPort: 3000`.
+
+Aplicar los manifiestos y verificar el estado:
+
+```bash
+kubectl apply -f k8s/
+kubectl get deployments,pods,svc -l app=ci-cd-lab
 ```
 
 ---
@@ -299,6 +345,26 @@ docker.io/TU_USUARIO/ci-cd-lab:latest
 | `docker push` devuelve 401 | Credencial inválida o sin permisos | Verificar el ID `dockerhub-credentials` y usar un Access Token |
 | El contenedor no responde | `PORT` distinto o health check fallando | Revisar `docker logs` y `docker inspect .State.Health` |
 | Permiso denegado al escribir en el contenedor | Proceso ejecutándose como root o directorio sin permisos | Mantener `USER node` y `COPY --chown=node:node` |
+
+---
+
+## Documentación y Evidencias
+
+- Documentación técnica completa (Unidades 2 y 3): [DOCUMENTACION.md](DOCUMENTACION.md)
+- Pipeline declarativo de Entrega Continua: [Jenkinsfile](Jenkinsfile)
+
+**Evidencias en `docs/images/`:**
+
+- Ejecuciones CI en GitHub Actions:
+  - [01_github_actions_run.png](docs/images/01_github_actions_run.png)
+  - [01_github_actions_u3.png](docs/images/01_github_actions_u3.png)
+- Pruebas unitarias con Jest y `/metrics`:
+  - [02_jest_tests_detail.png](docs/images/02_jest_tests_detail.png)
+  - [02_npm_test_metrics.png](docs/images/02_npm_test_metrics.png)
+- Pipeline CD en Jenkinsfile y build local de Docker:
+  - [03_jenkinsfile_cd_1.png](docs/images/03_jenkinsfile_cd_1.png)
+  - [03_jenkinsfile_cd_2.png](docs/images/03_jenkinsfile_cd_2.png)
+  - [03b_docker_build_local.png](docs/images/03b_docker_build_local.png)
 
 ---
 

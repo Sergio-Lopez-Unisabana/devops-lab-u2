@@ -25,6 +25,12 @@
 4. [Pipeline de Despliegue Continuo (Jenkins)](#4-pipeline-de-despliegue-continuo-jenkins)
 5. [Conclusiones técnicas](#5-conclusiones-técnicas)
 6. [Referencias](#6-referencias)
+7. [Avance Unidad 3 — Orquestación, Observabilidad y DevSecOps](#7-avance-unidad-3--orquestación-observabilidad-y-devsecops)
+   - [7.1. Despliegue en Kubernetes (`k8s/`)](#71-despliegue-en-kubernetes-k8s)
+   - [7.2. Instrumentación de métricas (`/metrics`)](#72-instrumentación-de-métricas-metrics)
+   - [7.3. Evidencias de la Unidad 3](#73-evidencias-de-la-unidad-3)
+   - [7.4. Seguridad y Análisis Estático — DevSecOps (Aporte de José)](#74-seguridad-y-análisis-estático--devsecops-aporte-de-josé)
+   - [7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia)](#75-monitoreo-y-visualización--prometheus-y-grafana-aporte-de-natalia)
 
 ---
 
@@ -251,13 +257,13 @@ El uso de `npm ci` en lugar de `npm install` es una decisión técnica relevante
 
 **Figura 1.** Ejecución exitosa del workflow de Integración Continua en GitHub Actions.
 
-![Figura 1. Ejecución exitosa del workflow de CI en GitHub Actions](docs/images/01_github_actions_run.PNG)
+![Figura 1. Ejecución exitosa del workflow de CI en GitHub Actions](docs/images/01_github_actions_run.png)
 
 *Figura 1. Ejecución exitosa del workflow `CI` en GitHub Actions, con los pasos de checkout, configuración de Node.js, instalación de dependencias y ejecución de pruebas completados correctamente.*
 
 **Figura 2.** Detalle de las pruebas unitarias ejecutadas con Jest.
 
-![Figura 2. Detalle de las pruebas unitarias en Jest](docs/images/02_jest_tests_detail.PNG)
+![Figura 2. Detalle de las pruebas unitarias en Jest](docs/images/02_jest_tests_detail.png)
 
 *Figura 2. Salida detallada de Jest (`verbose: true`) donde se observan los casos de prueba de `GET /`, `GET /health` y el manejo de rutas desconocidas, todos en estado aprobado.*
 
@@ -449,5 +455,82 @@ El `Dockerfile` basado en `node:18-alpine` fija la versión del runtime, instala
 - Documentación oficial de Express. https://expressjs.com/
 - Documentación oficial de Docker y Docker Hub. https://docs.docker.com/
 - Especificación de anotaciones de imágenes OCI. https://github.com/opencontainers/image-spec
+
+---
+
+## 7. Avance Unidad 3 — Orquestación, Observabilidad y DevSecOps
+
+En esta sección se documentan las extensiones incorporadas sobre la base de la Unidad 2 para habilitar el despliegue declarativo en **Kubernetes**, la exposición de métricas para **Prometheus** y la integración futura de los frentes de **DevSecOps** y **Monitoreo**.
+
+### 7.1. Despliegue en Kubernetes (`k8s/`)
+
+Se incorporó la carpeta `k8s/` con los manifiestos necesarios para ejecutar y exponer el microservicio `ci-cd-lab` en un clúster Kubernetes sin modificar el `Dockerfile` ni `server.js`:
+
+- **`k8s/deployment.yaml`** (`apps/v1`, `kind: Deployment`):
+  - Despliega **2 réplicas** del contenedor `ci-cd-lab` escuchando en el puerto `3000`.
+  - Define reservas y límites de cómputo (`requests`: `100m` CPU / `128Mi` RAM; `limits`: `250m` CPU / `256Mi` RAM).
+  - Configura las sondas `livenessProbe` y `readinessProbe` vía `httpGet` hacia `/health` en el puerto `3000`.
+  - Mantiene la ejecución sin privilegios (`runAsNonRoot: true`, `runAsUser: 1000`, `allowPrivilegeEscalation: false`) alineada con `USER node` del `Dockerfile`.
+  - Incluye anotaciones de descubrimiento para Prometheus (`prometheus.io/scrape: "true"`, `prometheus.io/path: "/metrics"`, `prometheus.io/port: "3000"`).
+- **`k8s/service.yaml`** (`v1`, `kind: Service`):
+  - Define un servicio de tipo `ClusterIP` con selector `app: ci-cd-lab`, exponiendo el puerto `80` hacia `targetPort: 3000`.
+
+Despliegue de los recursos en el clúster:
+
+```bash
+kubectl apply -f k8s/
+kubectl get deployments,pods,svc -l app=ci-cd-lab
+```
+
+### 7.2. Instrumentación de métricas (`/metrics`)
+
+Se instrumentó la aplicación Node.js + Express con la librería **`prom-client`** (`15.1.3` en `package.json` y `package-lock.json`, manteniendo compatibilidad con Node.js 18):
+
+- En `app.js` se creó un registro dedicado (`new client.Registry()`) donde `client.collectDefaultMetrics({ register })` recopila automáticamente las métricas de proceso y runtime de Node.js (uso de CPU, memoria residente/heap y latencia del event loop).
+- Se definió el contador `http_requests_total` (`client.Counter`) con las etiquetas `method`, `route` y `status_code`, incrementado mediante un middleware al evento `finish` de cada respuesta HTTP.
+- Se expuso el endpoint `GET /metrics` (antes del manejador 404) devolviendo `register.contentType` y `await register.metrics()` en formato compatible con Prometheus, manteniendo toda la lógica dentro de `app.js` para preservar intacto el `COPY` del `Dockerfile`.
+- En `tests/app.test.js` se añadió la prueba unitaria de `GET /metrics` validando respuesta `200`, `Content-Type` `text/plain`, métricas de Node.js (`process_cpu_`, `nodejs_eventloop_lag`) y el contador `http_requests_total`.
+
+### 7.3. Evidencias de la Unidad 3
+
+**Figura 3.** Ejecución del pipeline de CI en GitHub Actions tras las adiciones de la Unidad 3.
+
+![Figura 3. Ejecución de CI en GitHub Actions (Unidad 3)](docs/images/01_github_actions_u3.png)
+
+*Figura 3. Workflow de Integración Continua en GitHub Actions ejecutado correctamente con las pruebas actualizadas.*
+
+**Figura 4.** Ejecución local de `npm test` validando las 4 pruebas unitarias, incluido `/metrics`.
+
+![Figura 4. Resultado de npm test con cobertura del endpoint /metrics](docs/images/02_npm_test_metrics.png)
+
+*Figura 4. Suite `tests/app.test.js` aprobada en verde (4/4 pruebas), confirmando el funcionamiento de `GET /`, `GET /health`, `GET /metrics` y el manejo 404.*
+
+**Figura 5.** Definición del pipeline de Despliegue Continuo en `Jenkinsfile` (parte 1).
+
+![Figura 5. Pipeline CD en Jenkinsfile (etapas iniciales)](docs/images/03_jenkinsfile_cd_1.png)
+
+*Figura 5. Bloque `environment`, opciones del pipeline y primeras etapas (`Checkout Source` y `Build Docker Image`) en `Jenkinsfile`.*
+
+**Figura 6.** Definición del pipeline de Despliegue Continuo en `Jenkinsfile` (parte 2).
+
+![Figura 6. Pipeline CD en Jenkinsfile (push y limpieza post)](docs/images/03_jenkinsfile_cd_2.png)
+
+*Figura 6. Etapa `Push to Registry` con `withCredentials` y bloque `post` de notificación y limpieza en `Jenkinsfile`.*
+
+**Figura 7.** Construcción local de la imagen Docker tras la instrumentación con `prom-client`.
+
+![Figura 7. Build local de la imagen Docker ci-cd-lab](docs/images/03b_docker_build_local.png)
+
+*Figura 7. Construcción exitosa de la imagen Docker verificando que `Dockerfile` sigue funcionando sin cambios junto con `prom-client`.*
+
+### 7.4. Seguridad y Análisis Estático — DevSecOps (Aporte de José)
+
+<!-- PENDIENTE: Aporte de José (docs/SEGURIDAD.md) -->
+> **PENDIENTE:** Integrar aquí los aportes de José desde `docs/SEGURIDAD.md` (configuración de `sonar-project.properties`, job `security` en `.github/workflows/ci.yml` con `npm audit` / Snyk / SonarCloud, tabla de hallazgos, recomendaciones y capturas de evidencia en `docs/images/`).
+
+### 7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia)
+
+<!-- PENDIENTE: Aporte de Natalia (docs/MONITOREO.md) -->
+> **PENDIENTE:** Integrar aquí los aportes de Natalia desde `docs/MONITOREO.md` (configuración de `monitoring/prometheus.yml`, `docker-compose.yml`, dashboard exportado en `monitoring/grafana/dashboard.json`, reflexión de eficiencia operativa y capturas en `docs/images/`).
 
 ---
