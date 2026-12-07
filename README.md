@@ -15,11 +15,12 @@ El objetivo es disponer de una aplicación mínima, fácil de probar y conteneri
 5. [Pruebas automatizadas](#pruebas-automatizadas)
 6. [Docker](#docker)
 7. [Despliegue en Kubernetes](#despliegue-en-kubernetes)
-8. [Pipeline de CI — GitHub Actions](#pipeline-de-ci--github-actions)
-9. [Pipeline de CD — Jenkins](#pipeline-de-cd--jenkins)
-10. [Variables de entorno y credenciales](#variables-de-entorno-y-credenciales)
-11. [Solución de problemas](#solución-de-problemas)
-12. [Documentación y Evidencias](#documentación-y-evidencias)
+8. [Monitoreo con Prometheus y Grafana](#monitoreo-con-prometheus-y-grafana)
+9. [Pipeline de CI — GitHub Actions](#pipeline-de-ci--github-actions)
+10. [Pipeline de CD — Jenkins](#pipeline-de-cd--jenkins)
+11. [Variables de entorno y credenciales](#variables-de-entorno-y-credenciales)
+12. [Solución de problemas](#solución-de-problemas)
+13. [Documentación y Evidencias](#documentación-y-evidencias)
 
 ---
 
@@ -42,6 +43,7 @@ El objetivo es disponer de una aplicación mínima, fácil de probar y conteneri
 ci-cd-lab/
 ├── .dockerignore              # Exclusiones del contexto de build de Docker
 ├── .gitignore                 # Exclusiones de Git para entornos Node.js
+├── docker-compose.yml         # Stack local: app + Prometheus + Grafana
 ├── Dockerfile                 # Imagen node:18-alpine, usuario "node", puerto 3000
 ├── DOCUMENTACION.md           # Documentación técnica de Unidades 2 y 3
 ├── Jenkinsfile                # Pipeline declarativo de CD (Docker Hub)
@@ -52,11 +54,16 @@ ci-cd-lab/
 ├── app.js                     # Aplicación Express (exporta la app para tests)
 ├── server.js                  # Arranque del servidor y apagado ordenado
 ├── docs/
+│   ├── MONITOREO.md           # Informe de observabilidad con Prometheus y Grafana
 │   ├── SEGURIDAD.md           # Informe de seguridad y análisis DevSecOps
-│   └── images/                # Evidencias gráficas de CI/CD, pruebas y Docker
+│   └── images/                # Evidencias gráficas de CI/CD, pruebas, Docker, DevSecOps y monitoreo
 ├── k8s/
 │   ├── deployment.yaml        # Deployment de ci-cd-lab (2 réplicas, puerto 3000)
 │   └── service.yaml           # Service ClusterIP (puerto 80 -> targetPort 3000)
+├── monitoring/
+│   ├── prometheus.yml         # Configuración de scrape para /metrics cada 5s
+│   └── grafana/
+│       └── dashboard.json     # Dashboard versionado "ci-cd-lab - Monitoreo"
 ├── tests/
 │   └── app.test.js            # Pruebas de Jest + Supertest
 └── .github/
@@ -256,6 +263,22 @@ kubectl get deployments,pods,svc -l app=ci-cd-lab
 
 ---
 
+## Monitoreo con Prometheus y Grafana
+
+El stack completo de observabilidad se levanta mediante `docker-compose.yml` sobre la red `monitoring`:
+
+```bash
+docker compose up -d --build
+```
+
+- **Microservicio (`ci-cd-lab`):** puerto `3000`, expone métricas en `GET /metrics` mediante `prom-client`.
+- **Prometheus:** puerto `9090`, configurado en `monitoring/prometheus.yml` para hacer scrape cada `5s` a `ci-cd-lab:3000/metrics`.
+- **Grafana:** puerto `3001`, consume Prometheus (`http://prometheus:9090`) y utiliza el dashboard versionado en `monitoring/grafana/dashboard.json`.
+
+Consulta el detalle completo de métricas, consultas PromQL y reflexión operativa en [docs/MONITOREO.md](docs/MONITOREO.md).
+
+---
+
 ## Pipeline de CI — GitHub Actions
 
 Archivo: `.github/workflows/ci.yml`
@@ -360,6 +383,7 @@ docker.io/TU_USUARIO/ci-cd-lab:latest
 
 - Documentación técnica completa (Unidades 2 y 3): [DOCUMENTACION.md](DOCUMENTACION.md)
 - Informe de seguridad y análisis DevSecOps: [docs/SEGURIDAD.md](docs/SEGURIDAD.md)
+- Informe de monitoreo con Prometheus y Grafana: [docs/MONITOREO.md](docs/MONITOREO.md)
 - Pipeline declarativo de Entrega Continua: [Jenkinsfile](Jenkinsfile)
 
 **Evidencias en `docs/images/`:**
@@ -374,6 +398,11 @@ docker.io/TU_USUARIO/ci-cd-lab:latest
   - [03_jenkinsfile_cd_1.png](docs/images/03_jenkinsfile_cd_1.png)
   - [03_jenkinsfile_cd_2.png](docs/images/03_jenkinsfile_cd_2.png)
   - [03b_docker_build_local.png](docs/images/03b_docker_build_local.png)
+- Seguridad y DevSecOps en CI:
+  - [04_seguridad_ci.png](docs/images/04_seguridad_ci.png)
+- Monitoreo en Grafana y Prometheus:
+  - [05_grafana_dashboard.png](docs/images/05_grafana_dashboard.png)
+  - [06_prometheus_targets.png](docs/images/06_prometheus_targets.png)
 
 ---
 

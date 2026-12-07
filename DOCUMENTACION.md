@@ -2,16 +2,16 @@
 
 ## Fundamentos DevOps
 
-### Unidad 2 — Actividad 3: Laboratorio técnico
+### Unidad 2 (Actividad 3) y Unidad 3 (Actividad 1): Laboratorio técnico
 
-**Implementación de un microservicio Node.js/Express con pipeline CI/CD automatizado (GitHub Actions + Jenkins + Docker Hub)**
+**Implementación de un microservicio Node.js/Express con pipeline CI/CD automatizado (GitHub Actions + Jenkins + Docker Hub), orquestación en Kubernetes, DevSecOps y observabilidad con Prometheus y Grafana**
 
 | Campo | Detalle |
 |---|---|
 | **Estudiantes** | Sergio Luis López Atencio, Natalia Rodríguez |
 | **Curso** | Fundamentos DevOps |
 | **Institución** | Universidad de La Sabana |
-| **Unidad** | Unidad 2 — Actividad 3: Laboratorio técnico |
+| **Unidad** | Unidad 2 (Actividad 3) y Unidad 3 (Actividad 1) |
 | **Repositorio GitHub** | https://github.com/Sergio-Lopez-Unisabana/devops-lab-u2 |
 | **Fecha** | Noviembre de 2026 |
 
@@ -30,7 +30,9 @@
    - [7.2. Instrumentación de métricas (`/metrics`)](#72-instrumentación-de-métricas-metrics)
    - [7.3. Evidencias de la Unidad 3](#73-evidencias-de-la-unidad-3)
    - [7.4. Seguridad y Análisis Estático — DevSecOps](#74-seguridad-y-análisis-estático--devsecops)
-   - [7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia Rodríguez)](#75-monitoreo-y-visualización--prometheus-y-grafana-aporte-de-natalia-rodríguez)
+   - [7.5. Monitoreo y Visualización — Prometheus y Grafana](#75-monitoreo-y-visualización--prometheus-y-grafana)
+   - [7.6. Herramientas utilizadas y justificación técnica (Unidad 3)](#76-herramientas-utilizadas-y-justificación-técnica-unidad-3)
+   - [7.7. Reflexión sobre eficiencia operativa](#77-reflexión-sobre-eficiencia-operativa)
 
 ---
 
@@ -460,7 +462,7 @@ El `Dockerfile` basado en `node:18-alpine` fija la versión del runtime, instala
 
 ## 7. Avance Unidad 3 — Orquestación, Observabilidad y DevSecOps
 
-En esta sección se documentan las extensiones incorporadas sobre la base de la Unidad 2 para habilitar el despliegue declarativo en **Kubernetes**, la exposición de métricas para **Prometheus**, la integración de controles **DevSecOps** en el flujo de CI y la integración futura del frente de **Monitoreo**.
+En esta sección se documentan las extensiones incorporadas sobre la base de la Unidad 2 para consolidar el flujo completo de **CI/CD** (GitHub Actions, `Jenkinsfile` y Docker), la orquestación declarativa en **Kubernetes (`k8s/`)**, la exposición y visualización de métricas con **Prometheus y Grafana (`docker-compose.yml` + `monitoring/`)** y la integración de controles **DevSecOps** (SAST/SCA) en el pipeline.
 
 ### 7.1. Despliegue en Kubernetes (`k8s/`)
 
@@ -556,9 +558,70 @@ Se identificaron **4 vulnerabilidades** en dependencias de producción (**3 `hig
 
 *Figura 8. Ejecución del workflow `CI` en GitHub Actions con los jobs `test` y `security`, mostrando el reporte de `npm audit --omit=dev` y los pasos condicionales de Snyk y SonarCloud.*
 
-### 7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia Rodríguez)
+### 7.5. Monitoreo y Visualización — Prometheus y Grafana
 
-<!-- PENDIENTE: Aporte de Natalia Rodríguez (docs/MONITOREO.md) -->
-> **PENDIENTE:** Integrar aquí los aportes de Natalia Rodríguez desde `docs/MONITOREO.md` (configuración de `monitoring/prometheus.yml`, `docker-compose.yml`, dashboard exportado en `monitoring/grafana/dashboard.json`, reflexión de eficiencia operativa y capturas en `docs/images/`).
+El detalle completo de observabilidad se encuentra en [docs/MONITOREO.md](docs/MONITOREO.md). El stack de monitoreo se orquesta localmente mediante [docker-compose.yml](docker-compose.yml) sobre una red dedicada (`monitoring`) con tres servicios:
+
+- **`ci-cd-lab` (Node.js 18 / puerto `3000`):** expone las métricas de runtime y aplicación en `GET /metrics` mediante `prom-client`.
+- **`prometheus` (puerto `9090`):** configurado en [monitoring/prometheus.yml](monitoring/prometheus.yml) con `scrape_interval: 5s` apuntando al target `ci-cd-lab:3000` en `/metrics`.
+- **`grafana` (puerto `3001`):** consume la fuente de datos Prometheus (`http://prometheus:9090`) utilizando el dashboard versionado en [monitoring/grafana/dashboard.json](monitoring/grafana/dashboard.json).
+
+Levantamiento del stack completo:
+
+```bash
+docker compose up -d --build
+```
+
+**Métricas monitoreadas:**
+
+- `process_cpu_seconds_total`: consumo de CPU del proceso Node.js.
+- `process_resident_memory_bytes`: uso de memoria residente (RSS).
+- `nodejs_eventloop_lag_seconds`: latencia del *event loop*.
+- `http_requests_total`: total de peticiones HTTP segmentadas por `method`, `route` y `status_code`.
+
+**Paneles del dashboard `ci-cd-lab - Monitoreo` (`monitoring/grafana/dashboard.json`):**
+
+| Panel | Consulta PromQL |
+|---|---|
+| CPU del proceso | `rate(process_cpu_seconds_total{job="ci-cd-lab"}[1m])` |
+| Memoria residente (bytes) | `process_resident_memory_bytes{job="ci-cd-lab"}` |
+| Peticiones HTTP por ruta y código | `sum by (route, status_code) (http_requests_total{job="ci-cd-lab"})` |
+
+Para importarlo en Grafana: acceder a **Dashboards → New → Import**, cargar `monitoring/grafana/dashboard.json` y seleccionar el *data source* de Prometheus.
+
+**Figura 9.** Dashboard de Grafana con métricas en tiempo real.
+
+![Figura 9. Dashboard de monitoreo en Grafana](docs/images/05_grafana_dashboard.png)
+
+*Figura 9. Dashboard `ci-cd-lab - Monitoreo` en Grafana mostrando CPU del proceso, memoria residente (RSS) y volumen de peticiones HTTP por ruta y código.*
+
+**Figura 10.** Target `ci-cd-lab:3000` en estado `UP` en Prometheus.
+
+![Figura 10. Target ci-cd-lab en estado UP en Prometheus](docs/images/06_prometheus_targets.png)
+
+*Figura 10. Vista de Targets en Prometheus confirmando el scrape activo sobre `http://ci-cd-lab:3000/metrics` cada 5 segundos.*
+
+### 7.6. Herramientas utilizadas y justificación técnica (Unidad 3)
+
+El ciclo completo extremo a extremo enlaza las fases de validación, seguridad, empaquetado, despliegue y observabilidad en la siguiente secuencia:
+
+```text
+push / pull_request -> GitHub Actions (test -> security) -> Jenkins (Build Docker Image -> Push to Registry) -> Kubernetes (k8s/) -> Observabilidad (GET /metrics -> Prometheus -> Grafana)
+```
+
+| Categoría | Herramienta / Artefacto | Rol en el flujo | Justificación técnica |
+|---|---|---|---|
+| **CI (Pruebas y compuerta)** | GitHub Actions (`.github/workflows/ci.yml`), Jest + Supertest (`tests/app.test.js`) | Ejecución automática de pruebas unitarias y de contrato HTTP en cada `push`/`PR` a `main` | Garantiza reproducibilidad con `npm ci`, verifica el contrato de todos los endpoints (incluido `/metrics`) en memoria sin abrir puertos reales y actúa como compuerta previa al análisis de seguridad |
+| **CD y empaquetado** | Jenkins (`Jenkinsfile`), Docker (`Dockerfile`), Docker Hub | Construcción de imagen inmutable y publicación versionada (`:<BUILD_NUMBER>` y `:latest`) | El `Dockerfile` sobre `node:18-alpine` con `npm ci --omit=dev` y `USER node` reduce la superficie de ataque y asegura portabilidad; Jenkins separa la entrega del CI manteniendo credenciales enmascaradas (`withCredentials`) y limpieza automática en `post` |
+| **Orquestación** | Kubernetes (`k8s/deployment.yaml`, `k8s/service.yaml`) | Despliegue declarativo con 2 réplicas, sondas de salud y exposición interna `ClusterIP` | Provee alta disponibilidad, autorrecuperación (`livenessProbe` / `readinessProbe` contra `/health`), límites de cómputo (`requests`/`limits`), contexto sin privilegios (`runAsUser: 1000`) y autodescubrimiento de métricas para Prometheus |
+| **DevSecOps (SAST / SCA)** | SonarCloud / SonarQube (`sonar-project.properties`), Snyk (`snyk/actions/node@master`), `npm audit --omit=dev` | Análisis estático de código fuente y auditoría continua de dependencias de producción | Combina análisis SAST (calidad, cobertura LCOV y vulnerabilidades en `app.js`/`server.js`) con análisis SCA sobre `package.json` y `package-lock.json`, integrando los tokens opcionales (`SNYK_TOKEN`, `SONAR_TOKEN`) sin romper ejecuciones donde aún no estén cargados |
+| **Observabilidad y monitoreo** | `prom-client` (`/metrics`), Prometheus (`monitoring/prometheus.yml`), Grafana (`monitoring/grafana/dashboard.json`), Docker Compose (`docker-compose.yml`) | Instrumentación, recolección periódica (`5s`) y visualización en tiempo real | Permite correlacionar tráfico HTTP (`http_requests_total`) con salud del runtime Node.js (CPU, memoria RSS y latencia del *event loop*) mediante un stack reproducible con un solo comando (`docker compose up -d --build`) |
+
+### 7.7. Reflexión sobre eficiencia operativa
+
+La integración conjunta de **CI/CD automatizado**, **controles DevSecOps** y **observabilidad en tiempo real** transforma la operación del microservicio en dos niveles complementarios:
+
+1. **Prevención temprana antes de producción (*Shift-Left*):** el encadenamiento de `test` (Jest/Supertest) y `security` (`npm audit --omit=dev`, Snyk y SonarCloud) en GitHub Actions, sumado al empaquetado determinista en `Dockerfile` y `Jenkinsfile`, evita que regresiones funcionales, defectos de código o dependencias vulnerables avancen hacia el registro de contenedores y el clúster.
+2. **Respuesta rápida y dimensionamiento basado en evidencia en operación:** con Prometheus y Grafana monitoreando `/metrics`, el equipo deja de enterarse de las fallas por los usuarios. Un pico de respuestas `4xx`/`5xx` o un aumento anómalo de CPU aparece en el dashboard en segundos, lo que reduce drásticamente el **MTTR** (*Mean Time To Recovery*) al identificar de inmediato qué ruta y qué recurso están afectados. Asimismo, observar la tendencia de CPU, memoria residente y latencia del *event loop* permite detectar cuellos de botella o fugas de memoria antes de una caída del servicio y tomar decisiones objetivas para escalar réplicas o ajustar los `requests`/`limits` en `k8s/deployment.yaml`, en lugar de dimensionar a ciegas.
 
 ---
