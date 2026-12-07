@@ -48,9 +48,11 @@ ci-cd-lab/
 ├── package.json               # Scripts y dependencias exactas
 ├── package-lock.json          # Árbol de dependencias reproducible (npm ci)
 ├── README.md                  # Esta documentación
+├── sonar-project.properties   # Configuración de SonarCloud / SonarQube (SAST)
 ├── app.js                     # Aplicación Express (exporta la app para tests)
 ├── server.js                  # Arranque del servidor y apagado ordenado
 ├── docs/
+│   ├── SEGURIDAD.md           # Informe de seguridad y análisis DevSecOps
 │   └── images/                # Evidencias gráficas de CI/CD, pruebas y Docker
 ├── k8s/
 │   ├── deployment.yaml        # Deployment de ci-cd-lab (2 réplicas, puerto 3000)
@@ -265,10 +267,16 @@ Archivo: `.github/workflows/ci.yml`
 
 **Pasos**
 
+Job `test`:
 1. `actions/checkout@v4` — clona el repositorio.
 2. `actions/setup-node@v4` — instala Node.js 18 con `cache: npm` (cachea `~/.npm` usando `package-lock.json` como clave).
 3. `npm ci` — instalación reproducible y estricta desde el lockfile.
 4. `npm test` — ejecuta Jest con `--detectOpenHandles --forceExit`.
+
+Job `security` (`needs: test`):
+1. `npm audit --omit=dev` — auditoría reproducible de dependencias de producción (`continue-on-error: true`).
+2. `snyk/actions/node@master` — análisis SCA sobre `package.json`, condicionado a `SNYK_TOKEN`.
+3. `npx jest --coverage` + `SonarSource/sonarcloud-github-action@master` — análisis estático SAST, condicionado a `SONAR_TOKEN`.
 
 Además incluye:
 
@@ -351,6 +359,7 @@ docker.io/TU_USUARIO/ci-cd-lab:latest
 ## Documentación y Evidencias
 
 - Documentación técnica completa (Unidades 2 y 3): [DOCUMENTACION.md](DOCUMENTACION.md)
+- Informe de seguridad y análisis DevSecOps: [docs/SEGURIDAD.md](docs/SEGURIDAD.md)
 - Pipeline declarativo de Entrega Continua: [Jenkinsfile](Jenkinsfile)
 
 **Evidencias en `docs/images/`:**
@@ -365,6 +374,13 @@ docker.io/TU_USUARIO/ci-cd-lab:latest
   - [03_jenkinsfile_cd_1.png](docs/images/03_jenkinsfile_cd_1.png)
   - [03_jenkinsfile_cd_2.png](docs/images/03_jenkinsfile_cd_2.png)
   - [03b_docker_build_local.png](docs/images/03b_docker_build_local.png)
+
+---
+
+## Autores
+
+- **Sergio Luis López Atencio**
+- **Natalia Rodríguez**
 
 ---
 

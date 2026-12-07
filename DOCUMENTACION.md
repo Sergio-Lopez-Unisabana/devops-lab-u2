@@ -8,7 +8,7 @@
 
 | Campo | Detalle |
 |---|---|
-| **Estudiante** | Sergio Luis López Atencio |
+| **Estudiantes** | Sergio Luis López Atencio, Natalia Rodríguez |
 | **Curso** | Fundamentos DevOps |
 | **Institución** | Universidad de La Sabana |
 | **Unidad** | Unidad 2 — Actividad 3: Laboratorio técnico |
@@ -29,8 +29,8 @@
    - [7.1. Despliegue en Kubernetes (`k8s/`)](#71-despliegue-en-kubernetes-k8s)
    - [7.2. Instrumentación de métricas (`/metrics`)](#72-instrumentación-de-métricas-metrics)
    - [7.3. Evidencias de la Unidad 3](#73-evidencias-de-la-unidad-3)
-   - [7.4. Seguridad y Análisis Estático — DevSecOps (Aporte de José)](#74-seguridad-y-análisis-estático--devsecops-aporte-de-josé)
-   - [7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia)](#75-monitoreo-y-visualización--prometheus-y-grafana-aporte-de-natalia)
+   - [7.4. Seguridad y Análisis Estático — DevSecOps](#74-seguridad-y-análisis-estático--devsecops)
+   - [7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia Rodríguez)](#75-monitoreo-y-visualización--prometheus-y-grafana-aporte-de-natalia-rodríguez)
 
 ---
 
@@ -460,7 +460,7 @@ El `Dockerfile` basado en `node:18-alpine` fija la versión del runtime, instala
 
 ## 7. Avance Unidad 3 — Orquestación, Observabilidad y DevSecOps
 
-En esta sección se documentan las extensiones incorporadas sobre la base de la Unidad 2 para habilitar el despliegue declarativo en **Kubernetes**, la exposición de métricas para **Prometheus** y la integración futura de los frentes de **DevSecOps** y **Monitoreo**.
+En esta sección se documentan las extensiones incorporadas sobre la base de la Unidad 2 para habilitar el despliegue declarativo en **Kubernetes**, la exposición de métricas para **Prometheus**, la integración de controles **DevSecOps** en el flujo de CI y la integración futura del frente de **Monitoreo**.
 
 ### 7.1. Despliegue en Kubernetes (`k8s/`)
 
@@ -523,14 +523,42 @@ Se instrumentó la aplicación Node.js + Express con la librería **`prom-client
 
 *Figura 7. Construcción exitosa de la imagen Docker verificando que `Dockerfile` sigue funcionando sin cambios junto con `prom-client`.*
 
-### 7.4. Seguridad y Análisis Estático — DevSecOps (Aporte de José)
+### 7.4. Seguridad y Análisis Estático — DevSecOps
 
-<!-- PENDIENTE: Aporte de José (docs/SEGURIDAD.md) -->
-> **PENDIENTE:** Integrar aquí los aportes de José desde `docs/SEGURIDAD.md` (configuración de `sonar-project.properties`, job `security` en `.github/workflows/ci.yml` con `npm audit` / Snyk / SonarCloud, tabla de hallazgos, recomendaciones y capturas de evidencia en `docs/images/`).
+El informe completo de seguridad se encuentra en [docs/SEGURIDAD.md](docs/SEGURIDAD.md). A continuación se resume la integración de herramientas **SAST** y **SCA** incorporada al repositorio:
 
-### 7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia)
+- **Configuración de análisis estático (`sonar-project.properties`):** define `sonar.projectKey=Sergio-Lopez-Unisabana_devops-lab-u2`, `sonar.sources=app.js,server.js`, `sonar.tests=tests` y `sonar.javascript.lcov.reportPaths=coverage/lcov.info`.
+- **Job `security` en `.github/workflows/ci.yml` (`needs: test`):**
+  - Ejecuta `npm audit --omit=dev` con `continue-on-error: true` para mantener trazabilidad en el log de GitHub Actions sin bloquear el flujo por alertas menores.
+  - Integra **Snyk** (`snyk/actions/node@master` sobre `package.json`) condicionado a la existencia de `SNYK_TOKEN` (mapeado en `env` a nivel de job).
+  - Genera cobertura con Jest (`npx jest --coverage --detectOpenHandles --forceExit`) y ejecuta **SonarCloud** (`SonarSource/sonarcloud-github-action@master`) condicionado a la existencia de `SONAR_TOKEN`.
 
-<!-- PENDIENTE: Aporte de Natalia (docs/MONITOREO.md) -->
-> **PENDIENTE:** Integrar aquí los aportes de Natalia desde `docs/MONITOREO.md` (configuración de `monitoring/prometheus.yml`, `docker-compose.yml`, dashboard exportado en `monitoring/grafana/dashboard.json`, reflexión de eficiencia operativa y capturas en `docs/images/`).
+**Resumen de hallazgos locales (`npm audit --omit=dev`):**
+
+Se identificaron **4 vulnerabilidades** en dependencias de producción (**3 `high`**, **1 `moderate`**):
+
+| Paquete | Tipo | Severidad | Hallazgos principales | Remediación sugerida |
+|---|---|---|---|---|
+| `express` (`4.21.2`) | Directa | **High** | Afectado por `body-parser`, `path-to-regexp` y `qs` | Actualizar a `express@4.22.3` |
+| `body-parser` (`<=1.20.8`) | Transitiva | **High** | `GHSA-v422-hmwv-36x6`, `GHSA-27r3-jxmh-p828` (DoS) | Actualizar `express` a `4.22.3` |
+| `path-to-regexp` (`<0.1.13`) | Transitiva | **High** | `GHSA-37ch-88jc-xwx2` (ReDoS en parámetros de ruta) | Actualizar `express` a `4.22.3` |
+| `qs` (`<=6.16.0`) | Transitiva | **Moderate** | `GHSA-w7fw-mjwx-w883`, `GHSA-6rw7-vpxm-498p`, `GHSA-q8mj-m7cp-5q26`, `GHSA-4mjr-xmp4-gh2g`, `GHSA-6pq8-jhm2-2vcw` | Actualizar `express` a `4.22.3` |
+
+**Recomendaciones principales de mejora:**
+
+1. Mantener instalaciones reproducibles con `npm ci` / `package-lock.json`, planificar la actualización de `express` a `4.22.3` validada por `npm test` y habilitar Dependabot.
+2. Fortalecer la ejecución sin privilegios (`USER node` en `Dockerfile` y `runAsNonRoot: true` en `k8s/deployment.yaml`) con `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, fijado por digest de la imagen base y escaneo de imagen previo al push.
+3. Registrar `SNYK_TOKEN` y `SONAR_TOKEN` en GitHub Secrets y exigir los checks `test`, `security` y el *Quality Gate* de SonarCloud mediante protección de rama en Pull Requests hacia `main`.
+
+**Figura 8.** Ejecución del job `security` (DevSecOps) en GitHub Actions.
+
+![Figura 8. Ejecución del job security (DevSecOps) en GitHub Actions](docs/images/04_seguridad_ci.png)
+
+*Figura 8. Ejecución del workflow `CI` en GitHub Actions con los jobs `test` y `security`, mostrando el reporte de `npm audit --omit=dev` y los pasos condicionales de Snyk y SonarCloud.*
+
+### 7.5. Monitoreo y Visualización — Prometheus y Grafana (Aporte de Natalia Rodríguez)
+
+<!-- PENDIENTE: Aporte de Natalia Rodríguez (docs/MONITOREO.md) -->
+> **PENDIENTE:** Integrar aquí los aportes de Natalia Rodríguez desde `docs/MONITOREO.md` (configuración de `monitoring/prometheus.yml`, `docker-compose.yml`, dashboard exportado en `monitoring/grafana/dashboard.json`, reflexión de eficiencia operativa y capturas en `docs/images/`).
 
 ---
