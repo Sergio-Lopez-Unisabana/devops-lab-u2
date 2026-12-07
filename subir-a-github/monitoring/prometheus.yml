@@ -1,8 +1,0 @@
-global:
-  scrape_interval: 5s
-
-scrape_configs:
-  - job_name: 'ci-cd-lab'
-    metrics_path: '/metrics'
-    static_configs:
-      - targets: ['ci-cd-lab:3000']
